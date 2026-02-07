@@ -1,73 +1,68 @@
 import { useState, useEffect, createContext, useContext, ReactNode } from "react";
-import { User, Session } from "@supabase/supabase-js";
-import { supabase } from "@/integrations/supabase/client";
+
+// Dummy user type that matches the shape used throughout the app
+interface DemoUser {
+  id: string;
+  email: string;
+  user_metadata: {
+    full_name: string;
+  };
+}
 
 interface AuthContextType {
-  user: User | null;
-  session: Session | null;
+  user: DemoUser | null;
+  session: { user: DemoUser } | null;
   loading: boolean;
-  signUp: (email: string, password: string, fullName: string) => Promise<{ error: Error | null; data?: { user: User | null } }>;
+  signUp: (email: string, password: string, fullName: string) => Promise<{ error: Error | null; data?: { user: DemoUser | null } }>;
   signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
   signOut: () => Promise<void>;
 }
 
+const DEMO_USER: DemoUser = {
+  id: "demo-user-001",
+  email: "admin@sumitahuja.com",
+  user_metadata: {
+    full_name: "CA Sumit Ahuja",
+  },
+};
+
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
-  const [session, setSession] = useState<Session | null>(null);
+  const [user, setUser] = useState<DemoUser | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    console.log("AuthProvider: Initializing...");
-    // Set up auth state listener FIRST
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      (event, session) => {
-        console.log("AuthProvider: Auth state change:", event, session?.user?.id);
-        setSession(session);
-        setUser(session?.user ?? null);
-        setLoading(false);
-      }
-    );
-
-    // THEN check for existing session
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      console.log("AuthProvider: Initial session check:", session?.user?.id);
-      setSession(session);
-      setUser(session?.user ?? null);
+    // Auto-login with demo user after a brief delay to simulate auth check
+    const timer = setTimeout(() => {
+      setUser(DEMO_USER);
       setLoading(false);
-    });
-
-    return () => subscription.unsubscribe();
+    }, 300);
+    return () => clearTimeout(timer);
   }, []);
 
   const signUp = async (email: string, password: string, fullName: string) => {
-    const redirectUrl = `${window.location.origin}/`;
-    
-    const { error, data } = await supabase.auth.signUp({
+    const newUser: DemoUser = {
+      id: "demo-user-" + Date.now(),
       email,
-      password,
-      options: {
-        emailRedirectTo: redirectUrl,
-        data: {
-          full_name: fullName,
-        },
-      },
-    });
-    return { error, data: data ? { user: data.user } : undefined };
+      user_metadata: { full_name: fullName },
+    };
+    setUser(newUser);
+    return { error: null, data: { user: newUser } };
   };
 
-  const signIn = async (email: string, password: string) => {
-    const { error } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    });
-    return { error };
+  const signIn = async (_email: string, _password: string) => {
+    setUser(DEMO_USER);
+    return { error: null };
   };
 
   const signOut = async () => {
-    await supabase.auth.signOut();
+    setUser(null);
+    // Re-login after signout for demo mode
+    setTimeout(() => setUser(DEMO_USER), 500);
   };
+
+  const session = user ? { user } : null;
 
   return (
     <AuthContext.Provider value={{ user, session, loading, signUp, signIn, signOut }}>

@@ -10,7 +10,6 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
 import { useUserRole } from "@/hooks/useUserRole";
-import { supabase } from "@/integrations/supabase/client";
 import { Plus, Calendar, User, Trash2, Edit, CheckCircle } from "lucide-react";
 import { format } from "date-fns";
 
@@ -31,6 +30,51 @@ interface StaffMember {
   id: string;
   full_name: string | null;
 }
+
+const DUMMY_STAFF: StaffMember[] = [
+  { id: "demo-user-001", full_name: "CA Sumit Ahuja" },
+  { id: "staff-1", full_name: "Ravi Kumar" },
+  { id: "staff-2", full_name: "Priya Singh" },
+];
+
+const DUMMY_TASKS: Task[] = [
+  {
+    id: "task-001",
+    title: "File ITR for Rajesh Sharma",
+    description: "Complete ITR filing for AY 2025-26",
+    assigned_to: "staff-1",
+    created_by: "demo-user-001",
+    priority: "high",
+    status: "pending",
+    due_date: "2026-03-31",
+    client_id: "client-001",
+    created_at: "2026-01-10T10:00:00Z",
+  },
+  {
+    id: "task-002",
+    title: "Prepare Audit Report - Priya Enterprises",
+    description: "Statutory audit for FY 2025-26",
+    assigned_to: "demo-user-001",
+    created_by: "demo-user-001",
+    priority: "urgent",
+    status: "pending",
+    due_date: "2026-02-28",
+    client_id: "client-002",
+    created_at: "2026-01-15T14:00:00Z",
+  },
+  {
+    id: "task-003",
+    title: "GST Return Filing - Jan 2026",
+    description: "File GSTR-3B for all clients",
+    assigned_to: "staff-2",
+    created_by: "demo-user-001",
+    priority: "medium",
+    status: "completed",
+    due_date: "2026-02-20",
+    client_id: null,
+    created_at: "2026-01-20T09:00:00Z",
+  },
+];
 
 export default function OfficeTasks() {
   const { user } = useAuth();
@@ -53,46 +97,13 @@ export default function OfficeTasks() {
 
   useEffect(() => {
     if (user) {
-      fetchTasks();
-      fetchStaffMembers();
+      setTimeout(() => {
+        setTasks(DUMMY_TASKS);
+        setStaffMembers(DUMMY_STAFF);
+        setLoading(false);
+      }, 200);
     }
   }, [user, isAdmin]);
-
-  const fetchTasks = async () => {
-    let query = supabase
-      .from("office_tasks")
-      .select("*")
-      .order("created_at", { ascending: false });
-
-    // If not admin, filter tasks in the frontend query as well
-    // Note: RLS allows staff to view all tasks, but we only want to show relevant ones
-    if (!isAdmin && user) {
-      query = query.or(`assigned_to.eq.${user.id},created_by.eq.${user.id}`);
-    }
-
-    const { data, error } = await query;
-
-    if (error) {
-      console.error("Error fetching tasks:", error);
-      toast({ title: "Error fetching tasks", description: error.message, variant: "destructive" });
-    } else {
-      setTasks(data || []);
-    }
-    setLoading(false);
-  };
-
-  const fetchStaffMembers = async () => {
-    const { data, error } = await supabase
-      .from("profiles")
-      .select("id, full_name");
-
-    if (error) {
-      console.error("Error fetching staff members:", error);
-      toast({ title: "Error fetching staff list", description: error.message, variant: "destructive" });
-    } else if (data) {
-      setStaffMembers(data);
-    }
-  };
 
   const handleSubmit = async () => {
     if (!formData.title.trim()) {
@@ -103,39 +114,25 @@ export default function OfficeTasks() {
     const taskData = {
       title: formData.title,
       description: formData.description || null,
-      assigned_to: isAdmin ? (formData.assigned_to || null) : user?.id,
+      assigned_to: isAdmin ? (formData.assigned_to || null) : user?.id || null,
       priority: formData.priority,
       due_date: formData.due_date || null,
     };
 
     if (editingTask) {
-      if (!isAdmin && editingTask.created_by !== user?.id) {
-        toast({ title: "You can only edit your own tasks", variant: "destructive" });
-        return;
-      }
-      const { error } = await supabase
-        .from("office_tasks")
-        .update(taskData)
-        .eq("id", editingTask.id);
-
-      if (error) {
-        toast({ title: "Error updating task", variant: "destructive" });
-      } else {
-        toast({ title: "Task updated successfully" });
-        fetchTasks();
-      }
+      setTasks(tasks.map(t => t.id === editingTask.id ? { ...t, ...taskData } : t));
+      toast({ title: "Task updated successfully" });
     } else {
-      const { error } = await supabase.from("office_tasks").insert({
+      const newTask: Task = {
         ...taskData,
-        created_by: user?.id,
-      });
-
-      if (error) {
-        toast({ title: "Error creating task", variant: "destructive" });
-      } else {
-        toast({ title: "Task created successfully" });
-        fetchTasks();
-      }
+        id: "task-" + Date.now(),
+        created_by: user?.id || "",
+        status: "pending",
+        client_id: null,
+        created_at: new Date().toISOString(),
+      };
+      setTasks([newTask, ...tasks]);
+      toast({ title: "Task created successfully" });
     }
 
     resetForm();
@@ -143,15 +140,6 @@ export default function OfficeTasks() {
   };
 
   const handleDelete = async (id: string) => {
-    // Allow delete if admin OR creator
-    // We need to check the task first, but here we only have ID.
-    // Assuming the UI only shows delete button if allowed.
-    // But for safety, we should check.
-    // Since we don't have the task object here easily without fetching or passing it,
-    // and the UI already restricts the button, we'll rely on RLS (if set) or just the UI check for now.
-    // But wait, the original code checked isAdmin.
-    // I'll update it to check if the task belongs to user if not admin.
-    // Actually, let's just check the task from the state.
     const taskToDelete = tasks.find(t => t.id === id);
     if (!taskToDelete) return;
 
@@ -159,13 +147,8 @@ export default function OfficeTasks() {
       toast({ title: "You can only delete your own tasks", variant: "destructive" });
       return;
     }
-    const { error } = await supabase.from("office_tasks").delete().eq("id", id);
-    if (error) {
-      toast({ title: "Error deleting task", variant: "destructive" });
-    } else {
-      toast({ title: "Task deleted" });
-      fetchTasks();
-    }
+    setTasks(tasks.filter(t => t.id !== id));
+    toast({ title: "Task deleted" });
   };
 
   const toggleStatus = async (task: Task) => {
@@ -175,17 +158,7 @@ export default function OfficeTasks() {
       return;
     }
     const newStatus = task.status === "completed" ? "pending" : "completed";
-    const { error } = await supabase
-      .from("office_tasks")
-      .update({ status: newStatus })
-      .eq("id", task.id);
-    
-    if (error) {
-      console.error("Error updating task status:", error);
-      toast({ title: "Error updating status", description: error.message, variant: "destructive" });
-    } else {
-      fetchTasks();
-    }
+    setTasks(tasks.map(t => t.id === task.id ? { ...t, status: newStatus } : t));
   };
 
   const resetForm = () => {
@@ -337,11 +310,6 @@ export default function OfficeTasks() {
         <Card>
           <CardContent className="py-12 text-center text-muted-foreground">
             <p>No tasks found. Create your first task!</p>
-            <div className="mt-4 p-2 bg-muted/50 rounded text-xs font-mono inline-block text-left">
-              <p>Debug Info:</p>
-              <p>User ID: {user?.id}</p>
-              <p>Role: {isAdmin ? 'Admin' : 'Staff'}</p>
-            </div>
           </CardContent>
         </Card>
       ) : (
@@ -351,8 +319,8 @@ export default function OfficeTasks() {
               <CardHeader className="pb-2">
                 <div className="flex items-start justify-between">
                   <div className="flex items-center gap-3">
-                    <button 
-                      onClick={() => toggleStatus(task)} 
+                    <button
+                      onClick={() => toggleStatus(task)}
                       disabled={!isAdmin && task.assigned_to !== user?.id}
                       className="transition-transform active:scale-95 focus:outline-none"
                       title={task.status === "completed" ? "Mark as pending" : "Mark as completed"}

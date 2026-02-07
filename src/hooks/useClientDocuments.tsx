@@ -1,5 +1,4 @@
 import { useState, useEffect } from "react";
-import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "./useAuth";
 import { useToast } from "./use-toast";
 
@@ -12,6 +11,41 @@ export interface ClientDocument {
   created_at: string;
 }
 
+const DUMMY_DOCUMENTS: ClientDocument[] = [
+  {
+    id: "doc-001",
+    client_id: "client-001",
+    document_type: "ITR",
+    file_name: "ITR_2024-25_Rajesh_Sharma.pdf",
+    file_url: "demo/client-001/itr.pdf",
+    created_at: "2025-01-20T10:00:00Z",
+  },
+  {
+    id: "doc-002",
+    client_id: "client-001",
+    document_type: "Form 16",
+    file_name: "Form16_Rajesh_Sharma.pdf",
+    file_url: "demo/client-001/form16.pdf",
+    created_at: "2025-01-18T09:00:00Z",
+  },
+  {
+    id: "doc-003",
+    client_id: "client-002",
+    document_type: "Audit Report",
+    file_name: "Audit_Report_Priya_Enterprises.pdf",
+    file_url: "demo/client-002/audit.pdf",
+    created_at: "2025-02-10T14:00:00Z",
+  },
+  {
+    id: "doc-004",
+    client_id: "client-003",
+    document_type: "GST Return",
+    file_name: "GSTR3B_Amit_Gupta_Jan2025.pdf",
+    file_url: "demo/client-003/gstr.pdf",
+    created_at: "2025-03-15T11:00:00Z",
+  },
+];
+
 export function useClientDocuments(clientId?: string) {
   const [documents, setDocuments] = useState<ClientDocument[]>([]);
   const [loading, setLoading] = useState(false);
@@ -23,18 +57,11 @@ export function useClientDocuments(clientId?: string) {
     if (!user || !clientId) return;
     setLoading(true);
 
-    const { data, error } = await supabase
-      .from("client_documents")
-      .select("*")
-      .eq("client_id", clientId)
-      .order("created_at", { ascending: false });
-
-    if (error) {
-      toast({ title: "Error", description: error.message, variant: "destructive" });
-    } else {
-      setDocuments(data || []);
-    }
-    setLoading(false);
+    setTimeout(() => {
+      const filtered = DUMMY_DOCUMENTS.filter(d => d.client_id === clientId);
+      setDocuments(filtered);
+      setLoading(false);
+    }, 200);
   };
 
   useEffect(() => {
@@ -45,189 +72,60 @@ export function useClientDocuments(clientId?: string) {
     if (!user || !clientId) return null;
     setUploading(true);
 
-    const fileExt = file.name.split(".").pop();
-    const fileName = `${Date.now()}_${file.name}`;
-    const filePath = `${user.id}/${clientId}/${fileName}`;
+    const newDoc: ClientDocument = {
+      id: "doc-" + Date.now(),
+      client_id: clientId,
+      document_type: documentType,
+      file_name: file.name,
+      file_url: `demo/${clientId}/${file.name}`,
+      created_at: new Date().toISOString(),
+    };
 
-    // Upload to storage
-    const { error: uploadError } = await supabase.storage
-      .from("client-documents")
-      .upload(filePath, file);
-
-    if (uploadError) {
-      toast({ title: "Upload Error", description: uploadError.message, variant: "destructive" });
+    setTimeout(() => {
+      setDocuments(prev => [newDoc, ...prev]);
+      toast({ title: "Success", description: `${file.name} uploaded successfully (demo mode)` });
       setUploading(false);
-      return null;
-    }
+    }, 500);
 
-    // Get public URL
-    const { data: urlData } = supabase.storage
-      .from("client-documents")
-      .getPublicUrl(filePath);
-
-    // Save to database
-    const { data, error } = await supabase
-      .from("client_documents")
-      .insert({
-        client_id: clientId,
-        user_id: user.id,
-        document_type: documentType,
-        file_name: file.name,
-        file_url: filePath,
-      })
-      .select()
-      .single();
-
-    if (error) {
-      toast({ title: "Error", description: error.message, variant: "destructive" });
-      setUploading(false);
-      return null;
-    }
-
-    setDocuments([data, ...documents]);
-    toast({ title: "Success", description: `${file.name} uploaded successfully` });
-    setUploading(false);
-    return data;
+    return newDoc;
   };
 
   const deleteDocument = async (doc: ClientDocument) => {
-    if (!user) return false;
-
-    // Delete from storage
-    const { error: storageError } = await supabase.storage
-      .from("client-documents")
-      .remove([doc.file_url]);
-
-    if (storageError) {
-      toast({ title: "Error", description: storageError.message, variant: "destructive" });
-      return false;
-    }
-
-    // Delete from database
-    const { error } = await supabase
-      .from("client_documents")
-      .delete()
-      .eq("id", doc.id);
-
-    if (error) {
-      toast({ title: "Error", description: error.message, variant: "destructive" });
-      return false;
-    }
-
     setDocuments(documents.filter(d => d.id !== doc.id));
     toast({ title: "Deleted", description: "Document removed successfully" });
     return true;
   };
 
-  const getSignedUrl = async (filePath: string) => {
-    try {
-      const { data, error } = await supabase.storage
-        .from("client-documents")
-        .createSignedUrl(filePath, 3600); // 1 hour expiry
-
-      if (error) {
-        console.error("Signed URL error:", error);
-        toast({ title: "Error", description: error.message, variant: "destructive" });
-        return null;
-      }
-      return data.signedUrl;
-    } catch (err) {
-      console.error("getSignedUrl error:", err);
-      toast({ title: "Error", description: "Failed to get file URL", variant: "destructive" });
-      return null;
-    }
+  const getSignedUrl = async (_filePath: string) => {
+    toast({ title: "Demo Mode", description: "File download not available in demo mode" });
+    return null;
   };
 
-  const downloadDocument = async (doc: ClientDocument) => {
-    try {
-      const { data, error } = await supabase.storage
-        .from("client-documents")
-        .download(doc.file_url);
-
-      if (error) {
-        console.error("Download error:", error);
-        toast({ title: "Download Error", description: error.message, variant: "destructive" });
-        return;
-      }
-
-      const url = URL.createObjectURL(data);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = doc.file_name;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      console.error("Download error:", err);
-      toast({ title: "Error", description: "Failed to download file", variant: "destructive" });
-    }
+  const downloadDocument = async (_doc: ClientDocument) => {
+    toast({ title: "Demo Mode", description: "File download not available in demo mode" });
   };
 
-  const viewDocument = async (doc: ClientDocument) => {
-    try {
-      const { data, error } = await supabase.storage
-        .from("client-documents")
-        .download(doc.file_url);
-
-      if (error) {
-        console.error("View error:", error);
-        toast({ title: "Error", description: error.message, variant: "destructive" });
-        return;
-      }
-
-      const url = URL.createObjectURL(data);
-      window.open(url, "_blank");
-      // Note: URL will be revoked when tab is closed or after some time
-    } catch (err) {
-      console.error("View error:", err);
-      toast({ title: "Error", description: "Failed to open file", variant: "destructive" });
-    }
+  const viewDocument = async (_doc: ClientDocument) => {
+    toast({ title: "Demo Mode", description: "File preview not available in demo mode" });
   };
 
-  // Bulk upload documents for a specific client
   const bulkUploadForClient = async (
     targetClientId: string,
     files: { file: File; documentType: string; metadata?: string }[]
   ) => {
     if (!user) return { success: 0, failed: 0 };
-    
-    let success = 0;
-    let failed = 0;
-    
-    for (const { file, documentType, metadata } of files) {
-      const fileName = `${Date.now()}_${file.name}`;
-      const filePath = `${user.id}/${targetClientId}/${fileName}`;
 
-      const { error: uploadError } = await supabase.storage
-        .from("client-documents")
-        .upload(filePath, file);
+    const newDocs = files.map(({ file, documentType, metadata }) => ({
+      id: "doc-" + Date.now() + Math.random().toString(36).slice(2),
+      client_id: targetClientId,
+      document_type: documentType,
+      file_name: metadata ? `${file.name} (${metadata})` : file.name,
+      file_url: `demo/${targetClientId}/${file.name}`,
+      created_at: new Date().toISOString(),
+    }));
 
-      if (uploadError) {
-        failed++;
-        continue;
-      }
-
-      const docName = metadata ? `${file.name} (${metadata})` : file.name;
-      
-      const { error } = await supabase
-        .from("client_documents")
-        .insert({
-          client_id: targetClientId,
-          user_id: user.id,
-          document_type: documentType,
-          file_name: docName,
-          file_url: filePath,
-        });
-
-      if (error) {
-        failed++;
-      } else {
-        success++;
-      }
-    }
-    
-    return { success, failed };
+    setDocuments(prev => [...newDocs, ...prev]);
+    return { success: files.length, failed: 0 };
   };
 
   return {
