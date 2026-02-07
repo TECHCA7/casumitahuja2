@@ -5,7 +5,6 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
-import { supabase } from "@/integrations/supabase/client";
 
 export default function NoticeReply() {
   const { toast } = useToast();
@@ -44,77 +43,43 @@ export default function NoticeReply() {
     setSummary("");
     setGeneratedReply("");
 
-    try {
-      // 1. Convert file to Base64
-      const reader = new FileReader();
-      const base64Promise = new Promise<string>((resolve, reject) => {
-        reader.onload = () => {
-          const base64 = (reader.result as string).split(",")[1];
-          resolve(base64);
-        };
-        reader.onerror = reject;
-      });
-
-      reader.readAsDataURL(file);
-      const imageBase64 = await base64Promise;
-      console.log("File size:", file.size, "Base64 length:", imageBase64.length);
-
-      // 2. Extract Text using OCR
-      toast({ title: "Processing", description: "Extracting text from document..." });
-      const { data: ocrData, error: ocrError } = await supabase.functions.invoke("ocr-extract", {
-        body: {
-          imageBase64,
-          mimeType: file.type,
-        },
-      });
-
-      if (ocrError) throw ocrError;
-      if (ocrData?.error) throw new Error(ocrData.error);
-      
-      const extractedText = ocrData?.text;
-
-      if (!extractedText) {
-        throw new Error("Could not extract text from the document.");
-      }
-
-      // 3. Generate Summary and Reply
-      toast({ title: "Analyzing", description: "Generating summary and draft reply..." });
-      const { data: replyData, error: replyError } = await supabase.functions.invoke("generate-notice-reply", {
-        body: { extractedText },
-      });
-
-      if (replyError) throw replyError;
-      if (replyData?.error) throw new Error(replyData.error);
-
-      if (replyData) {
-        setSummary(replyData.summary || "No summary generated.");
-        setGeneratedReply(replyData.reply || "No reply generated.");
-        toast({
-          title: "Success",
-          description: "Notice analyzed and reply generated successfully",
-        });
-      }
-
-    } catch (error: any) {
-      console.error("Error processing notice:", error);
-      
-      let errorMessage = error.message || "Failed to process the notice. Please try again.";
-      if (errorMessage.includes("Failed to send request")) {
-        errorMessage = "Connection Error: The backend function is not reachable. If you are testing locally, make sure to deploy the functions using 'npx supabase functions deploy' or run them locally.";
-      }
-
+    // Demo mode: show sample summary and reply
+    setTimeout(() => {
+      setSummary(
+        `[Demo Mode - Notice analysis requires Supabase Edge Functions]\n\n` +
+        `Document: ${file.name}\n\n` +
+        `--- Sample Notice Summary ---\n\n` +
+        `Notice Type: Income Tax - Intimation u/s 143(1)\n` +
+        `Assessment Year: 2025-26\n` +
+        `PAN: ABCPS1234K\n` +
+        `Issue: Mismatch in TDS credit claimed vs Form 26AS\n` +
+        `Amount in Dispute: Rs. 15,000\n` +
+        `Due Date for Response: 30 days from date of notice\n\n` +
+        `Note: Connect Supabase Edge Functions for real notice analysis.`
+      );
+      setGeneratedReply(
+        `[Demo Mode - Reply generation requires Supabase Edge Functions]\n\n` +
+        `--- Sample Draft Reply ---\n\n` +
+        `To,\nThe Income Tax Officer,\nCPC, Bengaluru\n\n` +
+        `Subject: Reply to Intimation u/s 143(1) for AY 2025-26\n\n` +
+        `Respected Sir/Madam,\n\n` +
+        `With reference to the above-mentioned intimation, I wish to submit that ` +
+        `the TDS credit of Rs. 15,000 was correctly claimed as per the TDS certificate ` +
+        `issued by the deductor. The same may be verified from the revised Form 26AS.\n\n` +
+        `I request you to kindly rectify the demand raised.\n\n` +
+        `Thanking you,\n` +
+        `[Assessee Name]\n\n` +
+        `Note: Connect Supabase Edge Functions for real reply generation.`
+      );
       toast({
-        title: "Processing Failed",
-        description: errorMessage,
-        variant: "destructive",
+        title: "Demo Mode",
+        description: "Showing sample output. Connect Supabase for real analysis.",
       });
-    } finally {
       setIsProcessing(false);
-      // Reset file input
       if (fileInputRef.current) {
         fileInputRef.current.value = "";
       }
-    }
+    }, 2000);
   };
 
   const handleCopy = async () => {

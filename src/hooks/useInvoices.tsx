@@ -1,5 +1,4 @@
 import { useState, useEffect } from "react";
-import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "./useAuth";
 import { useToast } from "./use-toast";
 
@@ -28,6 +27,61 @@ export interface InvoiceItem {
   amount: number;
 }
 
+const DUMMY_INVOICES: Invoice[] = [
+  {
+    id: "inv-001",
+    invoice_number: "INV-2025-001",
+    invoice_date: "2025-01-15",
+    due_date: "2025-02-15",
+    client_id: "client-001",
+    subtotal: 25000,
+    tax_amount: 4500,
+    total: 29500,
+    status: "paid",
+    notes: "ITR Filing FY 2024-25",
+    created_at: "2025-01-15T10:00:00Z",
+  },
+  {
+    id: "inv-002",
+    invoice_number: "INV-2025-002",
+    invoice_date: "2025-02-01",
+    due_date: "2025-03-01",
+    client_id: "client-002",
+    subtotal: 50000,
+    tax_amount: 9000,
+    total: 59000,
+    status: "unpaid",
+    notes: "Audit & Tax Filing",
+    created_at: "2025-02-01T09:30:00Z",
+  },
+  {
+    id: "inv-003",
+    invoice_number: "INV-2025-003",
+    invoice_date: "2025-03-10",
+    due_date: "2025-04-10",
+    client_id: "client-003",
+    subtotal: 15000,
+    tax_amount: 2700,
+    total: 17700,
+    status: "paid",
+    notes: "GST Return Filing",
+    created_at: "2025-03-10T14:00:00Z",
+  },
+  {
+    id: "inv-004",
+    invoice_number: "INV-2025-004",
+    invoice_date: "2025-04-05",
+    due_date: "2025-05-05",
+    client_id: "client-004",
+    subtotal: 35000,
+    tax_amount: 6300,
+    total: 41300,
+    status: "unpaid",
+    notes: "Project Report / CMA",
+    created_at: "2025-04-05T11:15:00Z",
+  },
+];
+
 export function useInvoices() {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [loading, setLoading] = useState(true);
@@ -36,18 +90,10 @@ export function useInvoices() {
 
   const fetchInvoices = async () => {
     if (!user) return;
-
-    const { data, error } = await supabase
-      .from("invoices")
-      .select("*")
-      .order("created_at", { ascending: false });
-
-    if (error) {
-      toast({ title: "Error", description: error.message, variant: "destructive" });
-    } else {
-      setInvoices(data || []);
-    }
-    setLoading(false);
+    setTimeout(() => {
+      setInvoices(DUMMY_INVOICES);
+      setLoading(false);
+    }, 200);
   };
 
   useEffect(() => {
@@ -71,37 +117,19 @@ export function useInvoices() {
     const taxAmount = items.reduce((sum, item) => sum + (item.amount * item.tax_rate / 100), 0);
     const total = subtotal + taxAmount;
 
-    const { data: invoice, error: invoiceError } = await supabase
-      .from("invoices")
-      .insert({
-        user_id: user.id,
-        client_id: clientId,
-        invoice_number: generateInvoiceNumber(),
-        invoice_date: new Date().toISOString().split("T")[0],
-        subtotal,
-        tax_amount: taxAmount,
-        total,
-        status: "unpaid",
-        notes,
-      })
-      .select()
-      .single();
-
-    if (invoiceError) {
-      toast({ title: "Error", description: invoiceError.message, variant: "destructive" });
-      return null;
-    }
-
-    // Insert items
-    const itemsWithInvoiceId = items.map(item => ({ ...item, invoice_id: invoice.id }));
-    const { error: itemsError } = await supabase
-      .from("invoice_items")
-      .insert(itemsWithInvoiceId);
-
-    if (itemsError) {
-      toast({ title: "Error", description: itemsError.message, variant: "destructive" });
-      return null;
-    }
+    const invoice: Invoice = {
+      id: "inv-" + Date.now(),
+      invoice_number: generateInvoiceNumber(),
+      invoice_date: new Date().toISOString().split("T")[0],
+      due_date: null,
+      client_id: clientId,
+      subtotal,
+      tax_amount: taxAmount,
+      total,
+      status: "unpaid",
+      notes: notes || null,
+      created_at: new Date().toISOString(),
+    };
 
     setInvoices([invoice, ...invoices]);
     toast({ title: "Invoice Created", description: `Invoice ${invoice.invoice_number} generated` });
@@ -109,44 +137,12 @@ export function useInvoices() {
   };
 
   const updateStatus = async (id: string, status: string) => {
-    const { error } = await supabase
-      .from("invoices")
-      .update({ status })
-      .eq("id", id);
-
-    if (error) {
-      toast({ title: "Error", description: error.message, variant: "destructive" });
-      return false;
-    }
-
     setInvoices(invoices.map(i => i.id === id ? { ...i, status } : i));
     toast({ title: "Success", description: "Invoice status updated" });
     return true;
   };
 
   const deleteInvoice = async (id: string) => {
-    // First delete invoice items
-    const { error: itemsError } = await supabase
-      .from("invoice_items")
-      .delete()
-      .eq("invoice_id", id);
-
-    if (itemsError) {
-      toast({ title: "Error", description: itemsError.message, variant: "destructive" });
-      return false;
-    }
-
-    // Then delete the invoice
-    const { error } = await supabase
-      .from("invoices")
-      .delete()
-      .eq("id", id);
-
-    if (error) {
-      toast({ title: "Error", description: error.message, variant: "destructive" });
-      return false;
-    }
-
     setInvoices(invoices.filter(i => i.id !== id));
     toast({ title: "Success", description: "Invoice deleted" });
     return true;

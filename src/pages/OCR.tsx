@@ -6,7 +6,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { supabase } from "@/integrations/supabase/client";
 
 export default function OCR() {
   const { toast } = useToast();
@@ -64,48 +63,25 @@ export default function OCR() {
     setIsProcessing(true);
     setExtractedText("");
 
-    try {
-      const reader = new FileReader();
-      
-      const base64Promise = new Promise<string>((resolve, reject) => {
-        reader.onload = () => {
-          const base64 = (reader.result as string).split(",")[1];
-          resolve(base64);
-        };
-        reader.onerror = reject;
-      });
-
-      reader.readAsDataURL(selectedFile);
-      const imageBase64 = await base64Promise;
-
-      const { data, error } = await supabase.functions.invoke("ocr-extract", {
-        body: {
-          imageBase64,
-          mimeType: selectedFile.type,
-          documentType: documentType || undefined,
-        },
-      });
-
-      if (error) throw error;
-      if (data?.error) throw new Error(data.error);
-
-      if (data?.text) {
-        setExtractedText(data.text);
-        toast({
-          title: "Text Extracted",
-          description: "Document text has been extracted successfully",
-        });
-      }
-    } catch (error: any) {
-      console.error("OCR error:", error);
+    // Demo mode: show sample extracted text
+    setTimeout(() => {
+      setExtractedText(
+        `[Demo Mode - OCR extraction requires Supabase Edge Functions]\n\n` +
+        `Document: ${selectedFile.name}\n` +
+        `Type: ${documentType || "Auto-detected"}\n\n` +
+        `--- Sample Extracted Text ---\n\n` +
+        `PAN: ABCPS1234K\n` +
+        `Name: RAJESH KUMAR SHARMA\n` +
+        `Date of Birth: 15/03/1985\n` +
+        `Father's Name: RAMESH SHARMA\n\n` +
+        `Note: Connect Supabase Edge Functions for real OCR functionality.`
+      );
       toast({
-        title: "Extraction Failed",
-        description: error.message || "Failed to extract text. Please try again.",
-        variant: "destructive",
+        title: "Demo Mode",
+        description: "Showing sample OCR output. Connect Supabase for real extraction.",
       });
-    } finally {
       setIsProcessing(false);
-    }
+    }, 1500);
   };
 
   const handleCopy = async () => {

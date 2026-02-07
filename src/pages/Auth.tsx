@@ -9,7 +9,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { Loader2 } from "lucide-react";
 import { z } from "zod";
-import { supabase } from "@/integrations/supabase/client";
 
 const emailSchema = z.string().email("Please enter a valid email address");
 const passwordSchema = z.string().min(6, "Password must be at least 6 characters");
@@ -91,54 +90,26 @@ export default function Auth() {
   const handleSignUp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!validateForm(true)) return;
-    
+
     setIsLoading(true);
-    
-    // First validate the staff code
-    const { data: isValidCode, error: codeError } = await supabase
-      .rpc('validate_staff_code', { p_code: staffCode.toUpperCase() });
-    
-    if (codeError || !isValidCode) {
-      setIsLoading(false);
-      toast({
-        title: "Invalid staff code",
-        description: "The staff code you entered is invalid or has already been used.",
-        variant: "destructive",
-      });
-      return;
-    }
-    
-    const { error, data } = await signUp(email, password, fullName);
-    
+
+    // Demo mode: accept any staff code
+    const { error } = await signUp(email, password, fullName);
+
     if (error) {
       setIsLoading(false);
-      if (error.message.includes("already registered")) {
-        toast({
-          title: "Account exists",
-          description: "This email is already registered. Please sign in instead.",
-          variant: "destructive",
-        });
-      } else {
-        toast({
-          title: "Sign up failed",
-          description: error.message,
-          variant: "destructive",
-        });
-      }
+      toast({
+        title: "Sign up failed",
+        description: error.message,
+        variant: "destructive",
+      });
     } else {
-      // Mark the staff code as used
-      if (data?.user?.id) {
-        await supabase.rpc('use_staff_code', { 
-          p_code: staffCode.toUpperCase(), 
-          p_user_id: data.user.id 
-        });
-      }
-      
       setIsLoading(false);
       toast({
         title: "Account created!",
-        description: "You can now sign in with your credentials.",
+        description: "You have been signed in (demo mode).",
       });
+      navigate("/dashboard");
     }
   };
 

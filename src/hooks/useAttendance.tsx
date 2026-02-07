@@ -1,5 +1,4 @@
 import { useState, useEffect } from "react";
-import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "./useAuth";
 import { useToast } from "./use-toast";
 import { format } from "date-fns";
@@ -20,6 +19,38 @@ export interface StaffAttendance extends AttendanceRecord {
   };
 }
 
+function generateDummyRecords(userId: string): AttendanceRecord[] {
+  const records: AttendanceRecord[] = [];
+  const now = new Date();
+
+  for (let i = 1; i <= 14; i++) {
+    const date = new Date(now);
+    date.setDate(date.getDate() - i);
+    const dateStr = format(date, "yyyy-MM-dd");
+
+    // Skip weekends
+    if (date.getDay() === 0 || date.getDay() === 6) continue;
+
+    const checkIn = new Date(date);
+    checkIn.setHours(9, Math.floor(Math.random() * 30), 0);
+
+    const checkOut = new Date(date);
+    checkOut.setHours(17 + Math.floor(Math.random() * 2), Math.floor(Math.random() * 60), 0);
+
+    records.push({
+      id: `att-${userId}-${i}`,
+      user_id: userId,
+      check_in: checkIn.toISOString(),
+      check_out: checkOut.toISOString(),
+      method: "button",
+      date: dateStr,
+      created_at: checkIn.toISOString(),
+    });
+  }
+
+  return records;
+}
+
 export function useAttendance() {
   const [records, setRecords] = useState<AttendanceRecord[]>([]);
   const [todayRecord, setTodayRecord] = useState<AttendanceRecord | null>(null);
@@ -33,57 +64,30 @@ export function useAttendance() {
   const fetchRecords = async () => {
     if (!user) return;
 
-    const { data, error } = await supabase
-      .from("attendance")
-      .select("*")
-      .eq("user_id", user.id)
-      .order("date", { ascending: false })
-      .limit(30);
-
-    if (error) {
-      toast({ title: "Error", description: error.message, variant: "destructive" });
-    } else {
-      setRecords(data || []);
-      const todayRec = data?.find(r => r.date === today);
-      setTodayRecord(todayRec || null);
-    }
+    const dummyRecords = generateDummyRecords(user.id);
+    setRecords(dummyRecords);
+    const todayRec = dummyRecords.find(r => r.date === today);
+    setTodayRecord(todayRec || null);
     setLoading(false);
   };
 
-  const fetchAllStaffAttendance = async (month: string) => {
-    // month format: "2024-01"
-    const startDate = `${month}-01`;
-    const endDate = `${month}-31`;
+  const fetchAllStaffAttendance = async (_month: string) => {
+    const staffNames = ["CA Sumit Ahuja", "Ravi Kumar", "Priya Singh"];
+    const staffRecords: StaffAttendance[] = [];
 
-    // Fetch attendance records
-    const { data: attendanceData, error: attendanceError } = await supabase
-      .from("attendance")
-      .select("*")
-      .gte("date", startDate)
-      .lte("date", endDate)
-      .order("date", { ascending: false });
+    staffNames.forEach((name, idx) => {
+      const userId = `staff-${idx}`;
+      const recs = generateDummyRecords(userId);
+      recs.forEach(r => {
+        staffRecords.push({
+          ...r,
+          profiles: { full_name: name },
+        });
+      });
+    });
 
-    if (attendanceError) {
-      toast({ title: "Error fetching staff attendance", description: attendanceError.message, variant: "destructive" });
-      return [];
-    }
-
-    // Fetch profiles for staff names
-    const userIds = [...new Set(attendanceData?.map(r => r.user_id) || [])];
-    const { data: profilesData } = await supabase
-      .from("profiles")
-      .select("id, full_name")
-      .in("id", userIds);
-
-    // Map profiles to attendance records
-    const profileMap = new Map(profilesData?.map(p => [p.id, p]) || []);
-    const recordsWithProfiles: StaffAttendance[] = (attendanceData || []).map(record => ({
-      ...record,
-      profiles: profileMap.get(record.user_id) || { full_name: null },
-    }));
-
-    setAllStaffRecords(recordsWithProfiles);
-    return recordsWithProfiles;
+    setAllStaffRecords(staffRecords);
+    return staffRecords;
   };
 
   useEffect(() => {
@@ -99,41 +103,20 @@ export function useAttendance() {
     }
 
     const now = new Date().toISOString();
+    const newRecord: AttendanceRecord = {
+      id: "att-today-" + Date.now(),
+      user_id: user.id,
+      check_in: now,
+      check_out: null,
+      method,
+      date: today,
+      created_at: now,
+    };
 
-    if (todayRecord) {
-      const { data, error } = await supabase
-        .from("attendance")
-        .update({ check_in: now, method })
-        .eq("id", todayRecord.id)
-        .select()
-        .single();
-
-      if (error) {
-        toast({ title: "Error", description: error.message, variant: "destructive" });
-        return null;
-      }
-
-      setTodayRecord(data);
-      setRecords(records.map(r => r.id === data.id ? data : r));
-      toast({ title: "Checked In", description: `Checked in at ${format(new Date(), "hh:mm a")}` });
-      return data;
-    } else {
-      const { data, error } = await supabase
-        .from("attendance")
-        .insert({ user_id: user.id, check_in: now, method, date: today })
-        .select()
-        .single();
-
-      if (error) {
-        toast({ title: "Error", description: error.message, variant: "destructive" });
-        return null;
-      }
-
-      setTodayRecord(data);
-      setRecords([data, ...records]);
-      toast({ title: "Checked In", description: `Checked in at ${format(new Date(), "hh:mm a")}` });
-      return data;
-    }
+    setTodayRecord(newRecord);
+    setRecords([newRecord, ...records]);
+    toast({ title: "Checked In", description: `Checked in at ${format(new Date(), "hh:mm a")}` });
+    return newRecord;
   };
 
   const checkOut = async (method: string = "button") => {
@@ -150,23 +133,12 @@ export function useAttendance() {
     }
 
     const now = new Date().toISOString();
+    const updated = { ...todayRecord, check_out: now, method };
 
-    const { data, error } = await supabase
-      .from("attendance")
-      .update({ check_out: now, method })
-      .eq("id", todayRecord.id)
-      .select()
-      .single();
-
-    if (error) {
-      toast({ title: "Error", description: error.message, variant: "destructive" });
-      return null;
-    }
-
-    setTodayRecord(data);
-    setRecords(records.map(r => r.id === data.id ? data : r));
+    setTodayRecord(updated);
+    setRecords(records.map(r => r.id === updated.id ? updated : r));
     toast({ title: "Checked Out", description: `Checked out at ${format(new Date(), "hh:mm a")}` });
-    return data;
+    return updated;
   };
 
   const getWeekStats = () => {
@@ -177,15 +149,15 @@ export function useAttendance() {
     return { present, absent: 7 - present };
   };
 
-  return { 
-    records, 
-    todayRecord, 
+  return {
+    records,
+    todayRecord,
     allStaffRecords,
-    loading, 
-    checkIn, 
-    checkOut, 
-    getWeekStats, 
+    loading,
+    checkIn,
+    checkOut,
+    getWeekStats,
     fetchAllStaffAttendance,
-    refetch: fetchRecords 
+    refetch: fetchRecords,
   };
 }
